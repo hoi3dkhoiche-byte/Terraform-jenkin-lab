@@ -27,3 +27,9 @@ variable "private_subnet_cidr" {
   type        = string
   default     = "10.10.2.0/24"
 }
+
+variable "ssh_cidr" {
+  description = "Public IPv4 address of the operator, with a /32 mask."
+  type        = string
+  nullable    = false
+}

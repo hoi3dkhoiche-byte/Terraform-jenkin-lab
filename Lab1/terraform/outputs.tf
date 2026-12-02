@@ -33,3 +33,15 @@ output "public_route_table_id" {
 output "private_route_table_id" {
   value = module.network.private_route_table_id
 }
+
+output "public_security_group_id" {
+  value = module.security.public_security_group_id
+}
+
+output "private_security_group_id" {
+  value = module.security.private_security_group_id
+}
+
+output "ssh_cidr" {
+  value = var.ssh_cidr
+}

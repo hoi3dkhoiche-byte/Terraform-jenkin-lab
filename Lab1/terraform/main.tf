@@ -31,3 +31,11 @@ module "network" {
   public_subnet_cidr  = var.public_subnet_cidr
   private_subnet_cidr = var.private_subnet_cidr
 }
+
+module "security" {
+  source = "./modules/security"
+
+  name_prefix = var.name_prefix
+  vpc_id      = module.network.vpc_id
+  ssh_cidr    = var.ssh_cidr
+}
