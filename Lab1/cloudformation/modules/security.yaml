@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SSH rules for the bastion and private EC2 instances
+
+Parameters:
+  NamePrefix:
+    Type: String
+  VpcId:
+    Type: String
+  SshCidr:
+    Type: String
+
+Resources:
+  PublicSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VpcId
+      GroupDescription: Public bastion EC2 security group
+      SecurityGroupIngress:
+        - Description: SSH from operator IPv4 address
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref SshCidr
+      SecurityGroupEgress:
+        - Description: Outbound IPv4 traffic and SSH to private EC2
+          IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${NamePrefix}-public-sg'
+
+  PrivateSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VpcId
+      GroupDescription: Private EC2 security group
+      SecurityGroupIngress:
+        - Description: SSH from the public bastion security group
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          SourceSecurityGroupId: !GetAtt PublicSecurityGroup.GroupId
+      SecurityGroupEgress:
+        - Description: Outbound IPv4 traffic via NAT Gateway
+          IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${NamePrefix}-private-sg'
+
+Outputs:
+  PublicSecurityGroupId:
+    Value: !GetAtt PublicSecurityGroup.GroupId
+  PrivateSecurityGroupId:
+    Value: !GetAtt PrivateSecurityGroup.GroupId
