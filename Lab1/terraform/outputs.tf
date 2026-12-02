@@ -45,3 +45,19 @@ output "private_security_group_id" {
 output "ssh_cidr" {
   value = var.ssh_cidr
 }
+
+output "public_instance_id" {
+  value = module.compute.public_instance_id
+}
+
+output "private_instance_id" {
+  value = module.compute.private_instance_id
+}
+
+output "public_ip" {
+  value = module.compute.public_ip
+}
+
+output "private_ip" {
+  value = module.compute.private_ip
+}

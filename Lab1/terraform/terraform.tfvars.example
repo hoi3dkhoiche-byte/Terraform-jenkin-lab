@@ -1,0 +1,2 @@
+key_name = "my-existing-ec2-key"
+ssh_cidr = "203.0.113.10/32"

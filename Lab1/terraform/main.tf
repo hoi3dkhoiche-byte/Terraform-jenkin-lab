@@ -39,3 +39,17 @@ module "security" {
   vpc_id      = module.network.vpc_id
   ssh_cidr    = var.ssh_cidr
 }
+
+module "compute" {
+  source = "./modules/compute"
+
+  name_prefix               = var.name_prefix
+  instance_type             = var.instance_type
+  key_name                  = var.key_name
+  public_subnet_id          = module.network.public_subnet_id
+  private_subnet_id         = module.network.private_subnet_id
+  public_security_group_id  = module.security.public_security_group_id
+  private_security_group_id = module.security.private_security_group_id
+
+  depends_on = [module.network]
+}

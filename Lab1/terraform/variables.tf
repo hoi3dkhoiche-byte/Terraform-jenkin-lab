@@ -28,8 +28,25 @@ variable "private_subnet_cidr" {
   default     = "10.10.2.0/24"
 }
 
+variable "key_name" {
+  description = "Name of an existing EC2 key pair in the selected AWS region."
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = length(trimspace(var.key_name)) > 0
+    error_message = "Provide the name of an existing EC2 key pair."
+  }
+}
+
 variable "ssh_cidr" {
   description = "Public IPv4 address of the operator, with a /32 mask."
   type        = string
   nullable    = false
+}
+
+variable "instance_type" {
+  description = "EC2 instance type for the x86_64 Amazon Linux 2023 AMI."
+  type        = string
+  default     = "t3.micro"
 }
