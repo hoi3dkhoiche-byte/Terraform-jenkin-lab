@@ -1,0 +1,138 @@
+name: Lab 2 Terraform
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lab2-terraform.yml'
+      - 'Lab1/terraform/**'
+      - 'Lab1/tests/**'
+      - 'Lab2/terraform/**'
+      - 'Lab/Lab1/terraform/**'
+      - 'Lab/Lab1/tests/**'
+      - 'Lab/Lab2/terraform/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/lab2-terraform.yml'
+      - 'Lab1/terraform/**'
+      - 'Lab1/tests/**'
+      - 'Lab2/terraform/**'
+      - 'Lab/Lab1/terraform/**'
+      - 'Lab/Lab1/tests/**'
+      - 'Lab/Lab2/terraform/**'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Lab 2 operation
+        type: choice
+        options: [validate, plan, apply]
+        default: validate
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: 'false'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      lab_root: ${{ steps.paths.outputs.lab_root }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: paths
+        name: Find lab directory
+        run: |
+          if [[ -d Lab2/terraform ]]; then
+            echo 'lab_root=.' >> "$GITHUB_OUTPUT"
+          elif [[ -d Lab/Lab2/terraform ]]; then
+            echo 'lab_root=Lab' >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Terraform format, validation and tests
+        working-directory: ${{ steps.paths.outputs.lab_root }}
+        run: |
+          terraform -chdir=Lab1/terraform fmt -check -recursive
+          terraform -chdir=Lab1/terraform init -backend=false
+          terraform -chdir=Lab1/terraform validate
+          terraform -chdir=Lab1/terraform test
+          terraform -chdir=Lab2/terraform fmt -check -recursive
+          terraform -chdir=Lab2/terraform init -backend=false
+          terraform -chdir=Lab2/terraform validate
+      - name: Test the deployment verifier
+        working-directory: ${{ steps.paths.outputs.lab_root }}
+        run: python -m unittest discover -s Lab1/tests
+      - name: Checkov
+        working-directory: ${{ steps.paths.outputs.lab_root }}
+        run: |
+          python -m pip install 'checkov==3.4.14'
+          checkov --directory Lab2/terraform --framework terraform --skip-download
+
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
+      github.ref_name == github.event.repository.default_branch &&
+      (inputs.operation == 'plan' || inputs.operation == 'apply')
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: lab2-aws
+    concurrency:
+      group: lab2-terraform-state
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ needs.validate.outputs.lab_root }}/Lab2/terraform
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_STATE_KEY: ${{ vars.TF_STATE_KEY || 'nt548/lab2/terraform.tfstate' }}
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_key_name: ${{ vars.EC2_KEY_NAME }}
+      TF_VAR_ssh_cidr: ${{ vars.SSH_CIDR }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - name: Check deployment inputs
+        run: |
+          : "${AWS_REGION:?Set the environment variable AWS_REGION}"
+          : "${AWS_ROLE_ARN:?Set the environment variable AWS_ROLE_ARN}"
+          : "${TF_STATE_BUCKET:?Set the environment variable TF_STATE_BUCKET}"
+          : "${TF_VAR_key_name:?Set the environment variable EC2_KEY_NAME}"
+          : "${TF_VAR_ssh_cidr:?Set the environment variable SSH_CIDR}"
+      - name: Authenticate to AWS with OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Initialize remote state and create plan
+        run: |
+          terraform init \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=$TF_STATE_KEY" \
+            -backend-config="region=$AWS_REGION"
+          terraform plan -lock-timeout=5m -out=lab2.tfplan
+      - name: Apply the plan
+        if: inputs.operation == 'apply'
+        run: terraform apply -lock-timeout=5m lab2.tfplan
