@@ -6,4 +6,5 @@
 *.tfvars.json
 packaged.yaml
 __pycache__/
+README.md
 *.pem
