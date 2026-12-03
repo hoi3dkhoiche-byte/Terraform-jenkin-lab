@@ -23,6 +23,7 @@ terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform validate
 terraform -chdir=terraform test
+python -m unittest discover -s tests
 python -m pip install cfn-lint
 cfn-lint cloudformation/template.yaml cloudformation/modules/network.yaml cloudformation/modules/security.yaml cloudformation/modules/compute.yaml
 ```
@@ -48,18 +49,21 @@ terraform -chdir=terraform apply lab1.tfplan
 terraform -chdir=terraform output
 ```
 
+Terraform giữ AMI của EC2 đang chạy khi AMI mặc định trên AWS thay đổi. Để nâng AMI có chủ đích, lập plan với `-replace=module.compute.aws_instance.public` hoặc `-replace=module.compute.aws_instance.private`, rồi xem lại plan trước khi áp dụng.
+
 ### CloudFormation
 
-Dùng một bucket S3 có sẵn cùng region để lưu các template con. Điền `$Bucket`, `$KeyName` và `$SshCidr` trước khi chạy.
+Dùng một bucket S3 có sẵn cùng region để lưu các template con. Trong EC2 Console, mở **AMI Catalog** tại region đó, chọn Amazon Linux 2023 bản x86_64 rồi sao chép AMI ID. Điền ID đó vào tham số `AmiId` khi tạo stack trên CloudFormation Console hoặc vào `$AmiId` khi dùng CLI. Giữ cùng ID khi cập nhật stack. Nếu chuyển stack cũ sang template mới, lấy AMI ID từ EC2 đang chạy. [Cách tìm AMI trong EC2 Console](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/finding-an-ami.html)
 
 ```powershell
 $Region = 'ap-southeast-1'
 $Bucket = 'ten-bucket-artifacts-cua-ban'
 $KeyName = 'my-existing-ec2-key'
 $SshCidr = '203.0.113.10/32'
+$AmiId = 'ami-...' # Thay bằng ID Amazon Linux 2023 x86_64 đã chọn.
 
 aws cloudformation package --template-file cloudformation/template.yaml --s3-bucket $Bucket --s3-prefix nt548-lab1 --output-template-file cloudformation/packaged.yaml --region $Region
-aws cloudformation deploy --template-file cloudformation/packaged.yaml --stack-name nt548-lab1 --parameter-overrides "KeyName=$KeyName" "SshCidr=$SshCidr" --region $Region
+aws cloudformation deploy --template-file cloudformation/packaged.yaml --stack-name nt548-lab1 --parameter-overrides "KeyName=$KeyName" "SshCidr=$SshCidr" "AmiId=$AmiId" --region $Region
 aws cloudformation describe-stacks --stack-name nt548-lab1 --region $Region --query 'Stacks[0].Outputs'
 ```
 

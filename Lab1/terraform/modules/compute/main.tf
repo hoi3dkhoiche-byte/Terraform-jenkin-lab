@@ -54,6 +54,10 @@ resource "aws_instance" "public" {
     volume_type = "gp3"
   }
 
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
   tags = {
     Name = "${var.name_prefix}-public-ec2"
   }
@@ -79,6 +83,10 @@ resource "aws_instance" "private" {
   root_block_device {
     encrypted   = true
     volume_type = "gp3"
+  }
+
+  lifecycle {
+    ignore_changes = [ami]
   }
 
   tags = {
