@@ -1,0 +1,25 @@
+version: 0.2
+
+env:
+  shell: bash
+
+phases:
+  install:
+    runtime-versions:
+      python: '3.11'
+    commands:
+      - python -m venv /tmp/lab2-cfn-lint
+      - python -m venv /tmp/lab2-taskcat
+      - /tmp/lab2-cfn-lint/bin/pip install 'cfn-lint==1.61.0'
+      - /tmp/lab2-taskcat/bin/pip install 'taskcat==0.9.58'
+  build:
+    commands:
+      - export PATH="/tmp/lab2-cfn-lint/bin:/tmp/lab2-taskcat/bin:$PATH"
+      - bash "$LAB_ROOT/Lab2/cloudformation/build.sh"
+
+artifacts:
+  base-directory: .lab2-artifacts
+  files:
+    - packaged.yaml
+    - deployment-parameters.json
+    - taskcat/**/*
