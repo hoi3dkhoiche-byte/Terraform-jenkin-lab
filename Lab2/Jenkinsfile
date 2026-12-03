@@ -1,0 +1,116 @@
+pipeline {
+    agent { label 'lab2-linux' }
+
+    options {
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        booleanParam(name: 'DEPLOY', defaultValue: false, description: 'Push images and deploy to Kubernetes')
+        string(name: 'DOCKERHUB_NAMESPACE', defaultValue: '', description: 'Docker Hub username or organization for the images')
+        string(name: 'K8S_NAMESPACE', defaultValue: 'lab2', description: 'Existing Kubernetes namespace')
+    }
+
+    stages {
+        stage('Prepare') {
+            steps {
+                script {
+                    env.APP_DIR = fileExists('Lab2/microservices/package.json') ? 'Lab2/microservices' : 'Lab/Lab2/microservices'
+                    def revision = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                    def tag = "${revision}-${env.BUILD_NUMBER}"
+                    def prefix = ''
+
+                    if (params.DEPLOY) {
+                        def dockerNamespace = params.DOCKERHUB_NAMESPACE.trim()
+                        if (!(dockerNamespace ==~ /[a-z0-9]+([._-][a-z0-9]+)*/)) {
+                            error('Set DOCKERHUB_NAMESPACE to your Docker Hub username or organization.')
+                        }
+                        def kubernetesNamespace = params.K8S_NAMESPACE.trim()
+                        if (!(kubernetesNamespace ==~ /[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?/)) {
+                            error('K8S_NAMESPACE must be a lowercase DNS label of at most 63 characters.')
+                        }
+                        env.K8S_NAMESPACE = kubernetesNamespace
+                        prefix = "docker.io/${dockerNamespace}/"
+                    }
+
+                    env.PRODUCTS_IMAGE = "${prefix}lab2-products:${tag}"
+                    env.ORDERS_IMAGE = "${prefix}lab2-orders:${tag}"
+                }
+            }
+        }
+
+        stage('Test') {
+            steps {
+                dir(env.APP_DIR) {
+                    sh 'npm test'
+                }
+            }
+        }
+
+        stage('SonarQube analysis') {
+            steps {
+                dir(env.APP_DIR) {
+                    withSonarQubeEnv('lab2-sonarqube') {
+                        sh 'sonar-scanner'
+                    }
+                }
+            }
+        }
+
+        stage('Quality gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Build images') {
+            steps {
+                dir(env.APP_DIR) {
+                    sh '''
+                        docker build -t "$PRODUCTS_IMAGE" products
+                        docker build -t "$ORDERS_IMAGE" orders
+                    '''
+                }
+            }
+        }
+
+        stage('Push images') {
+            when { expression { params.DEPLOY } }
+            steps {
+                script {
+                    docker.withRegistry('', 'lab2-dockerhub') {
+                        docker.image(env.PRODUCTS_IMAGE).push()
+                        docker.image(env.ORDERS_IMAGE).push()
+                    }
+                }
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            when { expression { params.DEPLOY } }
+            steps {
+                withCredentials([file(credentialsId: 'lab2-kubeconfig', variable: 'KUBECONFIG')]) {
+                    dir(env.APP_DIR) {
+                        sh '''#!/usr/bin/env bash
+set -euo pipefail
+
+kubectl -n "$K8S_NAMESPACE" apply -f k8s/services.yaml
+kubectl set image --local -f k8s/products.yaml products="$PRODUCTS_IMAGE" -o yaml | kubectl -n "$K8S_NAMESPACE" apply -f -
+kubectl set image --local -f k8s/orders.yaml orders="$ORDERS_IMAGE" -o yaml | kubectl -n "$K8S_NAMESPACE" apply -f -
+kubectl -n "$K8S_NAMESPACE" rollout status deployment/products --timeout=180s
+kubectl -n "$K8S_NAMESPACE" rollout status deployment/orders --timeout=180s
+'''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: "${env.APP_DIR}/coverage/lcov.info", allowEmptyArchive: true
+        }
+    }
+}
